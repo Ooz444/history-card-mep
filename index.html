@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Digital History Card Utilitas Gedung (MEP) - Firebase RTDB Sync</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    @media print {
+      body * { visibility: hidden; }
+      #print-area, #print-area * { visibility: visible; }
+      #print-area {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        background: white !important;
+        color: black !important;
+        padding: 16px;
+      }
+      .no-print { display: none !important; }
+      .page-break { page-break-after: always; }
+    }
+    .qr-container img, .qr-container canvas {
+      margin: 0 auto;
+      display: block;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans antialiased">
+
+  <!-- Header -->
+  <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-30 no-print">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400">
+          <i data-lucide="cpu" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Digital History Card MEP</h1>
+            <span id="syncBadge" onclick="openSettingsModal()" class="cursor-pointer px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Menghubungkan...
+            </span>
+          </div>
+          <p class="text-xs text-slate-400 hidden sm:block">Panel Listrik • Pompa Utilitas • Fire Pump (NFPA 20/25) • HVAC (RTDB)</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button onclick="openSettingsModal()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs sm:text-sm font-medium text-slate-200 flex items-center gap-2 transition">
+          <i data-lucide="database" class="w-4 h-4 text-sky-400"></i>
+          <span class="hidden md:inline">RTDB & URL</span>
+        </button>
+        <button onclick="printAllStickersA4()" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs sm:text-sm font-medium text-slate-200 flex items-center gap-2 transition">
+          <i data-lucide="qr-code" class="w-4 h-4 text-emerald-400"></i>
+          <span class="hidden sm:inline">Cetak Stiker A4</span>
+        </button>
+        <button onclick="openAssetModal()" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs sm:text-sm font-semibold text-white flex items-center gap-2 shadow-lg shadow-indigo-900/40 transition">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>Tambah Aset</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 no-print">
+
+    <!-- Banner Info Sync -->
+    <div id="localBanner" class="hidden bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="flex items-start gap-3">
+        <i data-lucide="info" class="w-5 h-5 text-amber-400 shrink-0 mt-0.5"></i>
+        <div class="text-xs text-amber-100">
+          <p id="bannerTitle" class="font-semibold text-amber-300">Mode Lokal Aktif</p>
+          <p id="bannerDesc" class="text-amber-100/80 mt-0.5">Periksa Anonymous Auth, Authorized Domains, dan Realtime Database Rules pada proyek <code>ooz-project-25a87</code>.</p>
+        </div>
+      </div>
+      <button onclick="pushLocalToRTDB()" class="px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-xs font-semibold text-emerald-200 shrink-0">Seed Data ke RTDB</button>
+    </div>
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400">Total Aset MEP</span>
+          <i data-lucide="layers" class="w-4 h-4 text-indigo-400"></i>
+        </div>
+        <p id="kpi-total" class="text-2xl font-bold text-white mt-2">0</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400">Kondisi Normal</span>
+          <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+        </div>
+        <p id="kpi-normal" class="text-2xl font-bold text-emerald-400 mt-2">0</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400">Perlu Perhatian</span>
+          <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-400"></i>
+        </div>
+        <p id="kpi-warning" class="text-2xl font-bold text-amber-400 mt-2">0</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-medium text-slate-400">Rusak / Kritis</span>
+          <i data-lucide="x-octagon" class="w-4 h-4 text-rose-400"></i>
+        </div>
+        <p id="kpi-critical" class="text-2xl font-bold text-rose-400 mt-2">0</p>
+      </div>
+    </section>
+
+    <!-- Charts -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <h2 class="text-sm font-semibold text-slate-200 mb-3">Distribusi Kategori Utilitas</h2>
+        <div class="h-52 relative">
+          <canvas id="categoryChart"></canvas>
+        </div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <h2 class="text-sm font-semibold text-slate-200 mb-3">Status Kondisi Aset</h2>
+        <div class="h-52 relative">
+          <canvas id="statusChart"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Toolbar Filter & Backup -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="setFilter('ALL')" data-filter="ALL" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white">Semua</button>
+        <button onclick="setFilter('Panel Listrik')" data-filter="Panel Listrik" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Panel Listrik</button>
+        <button onclick="setFilter('Pompa Utilitas')" data-filter="Pompa Utilitas" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Pompa Utilitas</button>
+        <button onclick="setFilter('Pompa Kebakaran')" data-filter="Pompa Kebakaran" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">Pompa Kebakaran</button>
+        <button onclick="setFilter('HVAC')" data-filter="HVAC" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700">HVAC</button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="relative flex-1 sm:flex-initial">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+          <input id="searchInput" oninput="renderAssets()" type="text" placeholder="Cari kode, nama, lokasi..." class="pl-9 pr-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 w-full sm:w-56" />
+        </div>
+        <button onclick="exportCSV()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5">
+          <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-emerald-400"></i> CSV
+        </button>
+        <button onclick="exportJSON()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5">
+          <i data-lucide="download" class="w-3.5 h-3.5 text-sky-400"></i> Backup
+        </button>
+        <label class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 cursor-pointer">
+          <i data-lucide="upload" class="w-3.5 h-3.5 text-amber-400"></i> Restore
+          <input type="file" accept=".json" onchange="importJSON(event)" class="hidden" />
+        </label>
+      </div>
+    </section>
+
+    <!-- Asset Grid -->
+    <section id="assetGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></section>
+
+  </main>
+
+  <!-- Printable Area -->
+  <div id="print-area" class="hidden print:block"></div>
+
+  <!-- Modal Tambah/Edit Aset -->
+  <div id="assetModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4 no-print">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 id="assetModalTitle" class="text-lg font-bold text-white">Tambah Aset Utilitas</h3>
+        <button onclick="closeAssetModal()" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="assetForm" onsubmit="saveAsset(event)" class="space-y-4">
+        <input type="hidden" id="editAssetId" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Kode Aset (Unik)</label>
+            <input id="assetCode" required type="text" placeholder="LVMDP-01" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Kategori</label>
+            <select id="assetCategory" required class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white">
+              <option value="Panel Listrik">Panel Listrik</option>
+              <option value="Pompa Utilitas">Pompa Utilitas</option>
+              <option value="Pompa Kebakaran">Pompa Kebakaran</option>
+              <option value="HVAC">HVAC</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Nama Unit / Peralatan</label>
+          <input id="assetName" required type="text" placeholder="Panel LVMDP Gedung Utama" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white" />
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Lokasi</label>
+            <input id="assetLocation" required type="text" placeholder="Basement - Ruang Panel" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Status Kondisi</label>
+            <select id="assetStatus" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white">
+              <option value="Normal">Normal</option>
+              <option value="Perlu Perhatian">Perlu Perhatian</option>
+              <option value="Rusak / Kritis">Rusak / Kritis</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Merk / Model</label>
+            <input id="assetBrand" type="text" placeholder="Schneider / Ebara / Daikin" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Kapasitas / Rating</label>
+            <input id="assetCapacity" type="text" placeholder="2500 A / 750 GPM / 20 PK" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Catatan Teknis / Spesifikasi Tambahan</label>
+          <textarea id="assetNotes" rows="2" placeholder="No. Seri, tahun instalasi, standar NFPA/SNI..." class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeAssetModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm text-slate-200">Batal</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white">Simpan Aset</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Detail 3 Tab -->
+  <div id="detailModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4 no-print">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="detailCode" class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-xs font-mono font-bold"></span>
+            <span id="detailStatusBadge" class="px-2 py-0.5 rounded text-xs font-semibold"></span>
+          </div>
+          <h3 id="detailName" class="text-lg font-bold text-white mt-1"></h3>
+        </div>
+        <button onclick="closeDetailModal()" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <!-- Tabs -->
+      <div class="px-6 border-b border-slate-800 flex gap-6 text-sm">
+        <button onclick="switchDetailTab('spec')" id="tab-spec" class="py-3 border-b-2 border-indigo-500 text-indigo-400 font-semibold">Ringkasan</button>
+        <button onclick="switchDetailTab('history')" id="tab-history" class="py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 font-medium">Riwayat & Log</button>
+        <button onclick="switchDetailTab('qr')" id="tab-qr" class="py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 font-medium">QR Code & Stiker</button>
+      </div>
+
+      <div class="p-6 overflow-y-auto flex-1 space-y-5">
+        <!-- Tab 1: Spec -->
+        <div id="panel-spec" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+              <p class="text-xs text-slate-400">Kategori</p>
+              <p id="specCategory" class="font-semibold text-white mt-0.5"></p>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+              <p class="text-xs text-slate-400">Lokasi</p>
+              <p id="specLocation" class="font-semibold text-white mt-0.5"></p>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+              <p class="text-xs text-slate-400">Merk / Model</p>
+              <p id="specBrand" class="font-semibold text-white mt-0.5"></p>
+            </div>
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+              <p class="text-xs text-slate-400">Kapasitas / Rating</p>
+              <p id="specCapacity" class="font-semibold text-white mt-0.5"></p>
+            </div>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+            <p class="text-xs text-slate-400">Catatan Teknis</p>
+            <p id="specNotes" class="text-sm text-slate-200 mt-1"></p>
+          </div>
+          <div class="flex flex-wrap gap-2 pt-2">
+            <button onclick="printHistoryCard()" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white flex items-center gap-2">
+              <i data-lucide="printer" class="w-4 h-4"></i> Cetak History Card (PDF)
+            </button>
+            <button onclick="editCurrentAsset()" class="px-3.5 py-2 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-xs font-semibold text-indigo-300 flex items-center gap-2">
+              <i data-lucide="edit-3" class="w-4 h-4"></i> Edit Aset
+            </button>
+            <button onclick="deleteCurrentAsset()" class="px-3.5 py-2 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-xs font-semibold text-rose-300 flex items-center gap-2 ml-auto">
+              <i data-lucide="trash-2" class="w-4 h-4"></i> Hapus
+            </button>
+          </div>
+        </div>
+
+        <!-- Tab 2: History -->
+        <div id="panel-history" class="hidden space-y-5">
+          <form onsubmit="addHistoryLog(event)" class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+            <h4 class="text-sm font-semibold text-white">Catat Pemeliharaan / Inspeksi Baru</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Tanggal</label>
+                <input id="logDate" type="date" required class="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+              </div>
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Jenis Kegiatan</label>
+                <select id="logType" class="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white">
+                  <option>Preventive Maintenance</option>
+                  <option>Inspeksi Rutin</option>
+                  <option>Corrective / Perbaikan</option>
+                  <option>Weekly Test (NFPA 25)</option>
+                  <option>Overhaul / Penggantian Part</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs text-slate-400 mb-1">Teknisi</label>
+                <input id="logTech" required placeholder="Nama teknisi" class="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+              </div>
+            </div>
+            <div id="dynamicParamsContainer" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">Temuan & Tindakan</label>
+              <textarea id="logAction" required rows="2" placeholder="Jelaskan hasil pengecekan dan tindakan..." class="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"></textarea>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <select id="logStatusAfter" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white">
+                <option value="Normal">Status Setelah: Normal</option>
+                <option value="Perlu Perhatian">Status Setelah: Perlu Perhatian</option>
+                <option value="Rusak / Kritis">Status Setelah: Rusak / Kritis</option>
+              </select>
+              <button type="submit" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">Simpan Log</button>
+            </div>
+          </form>
+
+          <div id="historyTimeline" class="space-y-3"></div>
+        </div>
+
+        <!-- Tab 3: QR Code -->
+        <div id="panel-qr" class="hidden text-center space-y-4">
+          <div class="bg-white rounded-2xl p-6 inline-block shadow-xl">
+            <div id="detailQrBox" class="qr-container"></div>
+            <p id="detailQrCodeLabel" class="text-slate-900 font-mono font-bold text-sm mt-3"></p>
+            <p id="detailQrNameLabel" class="text-slate-600 text-xs mt-0.5 max-w-[220px] truncate"></p>
+          </div>
+          <p class="text-xs text-slate-400 break-all max-w-md mx-auto">Link QR: <span id="detailQrUrl" class="text-indigo-300 font-mono"></span></p>
+          <div class="flex justify-center gap-2">
+            <button onclick="printThermalSticker()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white flex items-center gap-2">
+              <i data-lucide="printer" class="w-4 h-4"></i> Cetak Stiker Thermal
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Settings Base URL & RTDB -->
+  <div id="settingsModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4 no-print">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">Pengaturan Base URL & Firebase RTDB Sync</h3>
+        <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <div class="space-y-2">
+        <label class="block text-xs font-semibold text-slate-200">Base URL GitHub Pages (untuk QR Code)</label>
+        <input id="baseUrlInput" type="url" placeholder="https://username.github.io/history-card-mep/" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white" />
+      </div>
+
+      <div class="border-t border-slate-800 pt-4 space-y-2">
+        <label class="block text-xs font-semibold text-slate-200">Path Node Realtime Database</label>
+        <input id="pathNameInput" type="text" value="history_card_mep" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-white font-mono" />
+      </div>
+
+      <div class="space-y-2">
+        <label class="block text-xs font-semibold text-slate-200">Override JSON <code>firebaseConfig</code> (Opsional)</label>
+        <textarea id="firebaseConfigInput" rows="6" placeholder="Kosongkan untuk memakai konfigurasi RTDB ooz-project-25a87" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white font-mono"></textarea>
+      </div>
+
+      <div class="flex flex-wrap justify-between items-center gap-2 pt-2">
+        <button onclick="pushLocalToRTDB()" type="button" class="px-3 py-2 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-xs font-semibold text-emerald-300">Upload Data Lokal ke RTDB</button>
+        <div class="flex gap-2">
+          <button onclick="closeSettingsModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Tutup</button>
+          <button onclick="saveSettings()" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">Simpan & Hubungkan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Firebase Compat SDK (Auth + Realtime Database) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <script>
+    const HARDCODED_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyBmJnCIFgRoq0OPqIpEjQexn4qDw4fuev0",
+      authDomain: "ooz-project-25a87.firebaseapp.com",
+      databaseURL: "https://ooz-project-25a87-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "ooz-project-25a87",
+      storageBucket: "ooz-project-25a87.firebasestorage.app",
+      messagingSenderId: "582344536371",
+      appId: "1:582344536371:web:12a1f751fb49f9beab8e46",
+      measurementId: "G-DM2Q8V6MJ8"
+    };
+
+    const STORAGE_KEY = 'mep_history_card_assets_rtdb_v1';
+    const SETTINGS_KEY = 'mep_history_card_settings_rtdb_v1';
+
+    const DEFAULT_ASSETS = [
+      {
+        id: 'LVMDP-01',
+        code: 'LVMDP-01',
+        name: 'Panel LVMDP Gedung Utama',
+        category: 'Panel Listrik',
+        location: 'Basement - Ruang Panel',
+        brand: 'Schneider Electric',
+        capacity: '2500 A / 380 V',
+        status: 'Normal',
+        notes: 'ACB MicroLogic 6.0A, terhubung dengan Trafo 1600 kVA.',
+        history: [
+          {
+            date: '2026-12-10',
+            type: 'Preventive Maintenance',
+            tech: 'Tim Elektrikal',
+            params: { 'Tegangan R-S (V)': '388', 'Arus Rata-rata (A)': '640', 'Suhu Busbar (°C)': '42' },
+            action: 'Pembersihan busbar, thermography normal, pengencangan terminal.',
+            statusAfter: 'Normal'
+          }
+        ]
+      },
+      {
+        id: 'FP-ELC-01',
+        code: 'FP-ELC-01',
+        name: 'Electric Fire Pump',
+        category: 'Pompa Kebakaran',
+        location: 'Basement - Ruang Pompa',
+        brand: 'Ebara / Tornatech',
+        capacity: '750 GPM @ 100 m',
+        status: 'Normal',
+        notes: 'Standar NFPA 20/25. Auto-start pada tekanan 6.5 bar.',
+        history: [
+          {
+            date: '2026-12-14',
+            type: 'Weekly Test (NFPA 25)',
+            tech: 'Tim Fire Safety',
+            params: { 'Cut-in (Bar)': '6.5', 'Churn Press. (Bar)': '9.8', 'Amps (A)': '112' },
+            action: 'No-flow test 10 menit berjalan lancar, tidak ada kebocoran gland packing.',
+            statusAfter: 'Normal'
+          }
+        ]
+      },
+      {
+        id: 'TF-PMP-01',
+        code: 'TF-PMP-01',
+        name: 'Transfer Pump 1 (TF-1)',
+        category: 'Pompa Utilitas',
+        location: 'Basement - Area GWT',
+        brand: 'Grundfos CR',
+        capacity: '15 m³/h @ 65 m',
+        status: 'Perlu Perhatian',
+        notes: 'Alternate dengan TF-2 menuju Roof Tank A & B.',
+        history: [
+          {
+            date: '2026-12-12',
+            type: 'Inspeksi Rutin',
+            tech: 'Tim Plumbing',
+            params: { 'Tekanan (Bar)': '6.1', 'Arus (A)': '11.8', 'Getaran': 'Sedang' },
+            action: 'Suara bearing sedikit kasar, dijadwalkan penggantian bearing minggu depan.',
+            statusAfter: 'Perlu Perhatian'
+          }
+        ]
+      },
+      {
+        id: 'CH-AHU-01',
+        code: 'CH-AHU-01',
+        name: 'AHU Lantai 5 Zona Barat',
+        category: 'HVAC',
+        location: 'Lantai 5 - Ruang AHU',
+        brand: 'Daikin',
+        capacity: '45.000 BTUH',
+        status: 'Normal',
+        notes: 'Pre-filter dan medium filter ukuran 24x24 inch.',
+        history: [
+          {
+            date: '2026-12-08',
+            type: 'Preventive Maintenance',
+            tech: 'Tim HVAC',
+            params: { 'Temp Supply (°C)': '17.2', 'Temp Return (°C)': '23.8', 'Arus Fan (A)': '4.3' },
+            action: 'Pencucian filter dan coil evaporator, pengecekan V-belt baik.',
+            statusAfter: 'Normal'
+          }
+        ]
+      }
+    ];
+
+    const CATEGORY_PARAMS = {
+      'Panel Listrik': ['Tegangan R-S (V)', 'Arus Rata-rata (A)', 'Suhu Busbar (°C)'],
+      'Pompa Utilitas': ['Tekanan (Bar)', 'Arus (A)', 'Getaran'],
+      'Pompa Kebakaran': ['Cut-in (Bar)', 'Churn Press. (Bar)', 'Amps (A)'],
+      'HVAC': ['Temp Supply (°C)', 'Temp Return (°C)', 'Arus Fan (A)']
+    };
+
+    let assets = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') || DEFAULT_ASSETS;
+    let settings = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{"baseUrl":"","pathName":"history_card_mep","firebaseConfig":""}');
+    let currentFilter = 'ALL';
+    let activeAssetId = null;
+    let categoryChartInstance = null;
+    let statusChartInstance = null;
+
+    let rtdb = null;
+    let rtdbConnected = false;
+    let activeRef = null;
+    let activeValueCallback = null;
+
+    function getActiveFirebaseConfig() {
+      if (settings.firebaseConfig && settings.firebaseConfig.trim()) {
+        try {
+          return JSON.parse(settings.firebaseConfig);
+        } catch (e) {
+          console.error('JSON firebaseConfig tidak valid:', e);
+          setSyncStatus('error', 'Config Error', 'Override JSON firebaseConfig tidak valid. Kosongkan untuk memakai konfigurasi RTDB bawaan.');
+          return null;
+        }
+      }
+      return HARDCODED_FIREBASE_CONFIG;
+    }
+
+    function getPathName() {
+      return (settings.pathName && settings.pathName.trim().replace(/^\/+|\/+$/g, '')) || 'history_card_mep';
+    }
+
+    function setSyncStatus(mode, text, detail) {
+      const badge = document.getElementById('syncBadge');
+      const banner = document.getElementById('localBanner');
+      if (mode === 'connected') {
+        badge.className = 'cursor-pointer px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1';
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> ${text || 'RTDB Live'}`;
+        banner.classList.add('hidden');
+      } else if (mode === 'error') {
+        badge.className = 'cursor-pointer px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30 flex items-center gap-1';
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span> ${text || 'Sync Gagal'}`;
+        document.getElementById('bannerTitle').textContent = 'Sinkronisasi RTDB Bermasalah';
+        document.getElementById('bannerDesc').textContent = detail || 'Cek Anonymous Auth, Authorized Domains, dan Realtime Database Rules di ooz-project-25a87.';
+        banner.classList.remove('hidden');
+      } else {
+        badge.className = 'cursor-pointer px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center gap-1';
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> ${text || 'Lokal'}`;
+        banner.classList.remove('hidden');
+      }
+    }
+
+    function detachRTDBListener() {
+      if (activeRef && activeValueCallback) {
+        activeRef.off('value', activeValueCallback);
+      }
+      activeRef = null;
+      activeValueCallback = null;
+      rtdbConnected = false;
+      rtdb = null;
+    }
+
+    async function initRTDB() {
+      const cfg = getActiveFirebaseConfig();
+      if (!cfg) return;
+
+      detachRTDBListener();
+
+      try {
+        if (!firebase.apps.length) {
+          firebase.initializeApp(cfg);
+        }
+
+        try {
+          await firebase.auth().signInAnonymously();
+        } catch (authErr) {
+          const code = authErr && authErr.code ? authErr.code : 'auth/unknown';
+          let reason = authErr && authErr.message ? authErr.message : 'Gagal login anonim.';
+          if (code === 'auth/operation-not-allowed' || code === 'auth/admin-restricted-operation') {
+            reason = 'Anonymous Sign-In belum aktif di Firebase Console (Authentication → Sign-in method).';
+          } else if (code === 'auth/unauthorized-domain') {
+            reason = `Domain "${window.location.hostname}" belum terdaftar di Authorized domains Firebase Auth.`;
+          } else if (code === 'auth/network-request-failed') {
+            reason = 'Koneksi ke Firebase Auth terblokir jaringan, firewall, atau ad-blocker.';
+          }
+          console.error('Anonymous Auth gagal:', code, authErr);
+          setSyncStatus('error', 'Auth Gagal', `[${code}] ${reason} Listener RTDB dihentikan.`);
+          return;
+        }
+
+        if (!firebase.auth().currentUser) {
+          setSyncStatus('error', 'Auth Gagal', 'Sesi autentikasi tidak terbentuk. Listener RTDB dihentikan.');
+          return;
+        }
+
+        rtdb = firebase.database();
+        const pathName = getPathName();
+        activeRef = rtdb.ref(pathName);
+
+        activeValueCallback = snapshot => {
+          rtdbConnected = true;
+          setSyncStatus('connected', 'RTDB Live');
+          const val = snapshot.val();
+          if (val && typeof val === 'object') {
+            const cloudAssets = Object.entries(val).map(([key, item]) => ({
+              ...(item || {}),
+              id: (item && item.id) || key,
+              code: (item && item.code) || key,
+              history: Array.isArray(item && item.history) ? item.history : []
+            }));
+            cloudAssets.sort((a, b) => (a.code || '').localeCompare(b.code || ''));
+            assets = cloudAssets;
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(assets));
+            updateKPIsAndCharts();
+            renderAssets();
+            if (activeAssetId) {
+              const updated = assets.find(x => x.id === activeAssetId);
+              if (updated) renderHistoryTimeline(updated);
+            }
+          } else {
+            document.getElementById('bannerTitle').textContent = 'Node Realtime Database Masih Kosong';
+            document.getElementById('bannerDesc').textContent = `Terhubung ke RTDB (${pathName}). Klik "Seed Data ke RTDB" untuk mengunggah aset awal agar terbaca semua HP.`;
+            document.getElementById('localBanner').classList.remove('hidden');
+          }
+        };
+
+        activeRef.on('value', activeValueCallback, err => {
+          console.error('RTDB Listener Error:', err);
+          rtdbConnected = false;
+          setSyncStatus('error', 'Sync Gagal', err.message);
+        });
+      } catch (err) {
+        console.error('Init RTDB Error:', err);
+        rtdbConnected = false;
+        setSyncStatus('error', 'Config Error', err.message);
+      }
+    }
+
+    function persistLocal() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(assets));
+    }
+
+    async function saveAssetToRTDB(asset) {
+      if (!rtdb || !firebase.auth().currentUser) return;
+      try {
+        const cleanAsset = {
+          ...asset,
+          history: Array.isArray(asset.history) ? asset.history : []
+        };
+        await rtdb.ref(`${getPathName()}/${asset.id}`).set(cleanAsset);
+        rtdbConnected = true;
+        setSyncStatus('connected', 'RTDB Live');
+      } catch (err) {
+        console.error('Gagal simpan ke RTDB:', err);
+        alert('Tersimpan lokal, tetapi gagal sinkron ke RTDB: ' + err.message);
+      }
+    }
+
+    async function deleteAssetFromRTDB(id) {
+      if (!rtdb || !firebase.auth().currentUser) return;
+      try {
+        await rtdb.ref(`${getPathName()}/${id}`).remove();
+      } catch (err) {
+        console.error('Gagal hapus di RTDB:', err);
+      }
+    }
+
+    async function pushLocalToRTDB() {
+      if (!rtdb || !firebase.auth().currentUser) {
+        alert('Upload dibatalkan: Anonymous Auth belum aktif atau domain belum diizinkan di ooz-project-25a87.');
+        return;
+      }
+      try {
+        const updates = {};
+        const pathName = getPathName();
+        assets.forEach(a => {
+          updates[`${pathName}/${a.id}`] = {
+            ...a,
+            history: Array.isArray(a.history) ? a.history : []
+          };
+        });
+        await rtdb.ref().update(updates);
+        rtdbConnected = true;
+        setSyncStatus('connected', 'RTDB Live');
+        alert(`Berhasil mengunggah ${assets.length} aset ke node "${pathName}"!`);
+      } catch (err) {
+        alert('Gagal upload ke RTDB: ' + err.message);
+      }
+    }
+
+    function getBaseUrl() {
+      if (settings.baseUrl && settings.baseUrl.trim()) {
+        return settings.baseUrl.trim().replace(/\?.*$/, '');
+      }
+      return window.location.href.split('?')[0].split('#')[0];
+    }
+
+    function getAssetQrUrl(code) {
+      return `${getBaseUrl()}?asset=${encodeURIComponent(code)}`;
+    }
+
+    function getStatusStyle(status) {
+      if (status === 'Normal') return 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+      if (status === 'Perlu Perhatian') return 'bg-amber-500/15 text-amber-400 border border-amber-500/30';
+      return 'bg-rose-500/15 text-rose-400 border border-rose-500/30';
+    }
+
+    function updateKPIsAndCharts() {
+      const total = assets.length;
+      const normal = assets.filter(a => a.status === 'Normal').length;
+      const warning = assets.filter(a => a.status === 'Perlu Perhatian').length;
+      const critical = assets.filter(a => a.status === 'Rusak / Kritis').length;
+
+      document.getElementById('kpi-total').textContent = total;
+      document.getElementById('kpi-normal').textContent = normal;
+      document.getElementById('kpi-warning').textContent = warning;
+      document.getElementById('kpi-critical').textContent = critical;
+
+      const cats = ['Panel Listrik', 'Pompa Utilitas', 'Pompa Kebakaran', 'HVAC'];
+      const catCounts = cats.map(c => assets.filter(a => a.category === c).length);
+
+      if (categoryChartInstance) categoryChartInstance.destroy();
+      categoryChartInstance = new Chart(document.getElementById('categoryChart'), {
+        type: 'bar',
+        data: {
+          labels: cats,
+          datasets: [{
+            label: 'Jumlah Aset',
+            data: catCounts,
+            backgroundColor: ['#6366f1', '#0ea5e9', '#f43f5e', '#10b981'],
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { display: false } },
+            y: { ticks: { color: '#94a3b8', stepSize: 1 }, grid: { color: '#1e293b' } }
+          }
+        }
+      });
+
+      if (statusChartInstance) statusChartInstance.destroy();
+      statusChartInstance = new Chart(document.getElementById('statusChart'), {
+        type: 'doughnut',
+        data: {
+          labels: ['Normal', 'Perlu Perhatian', 'Rusak / Kritis'],
+          datasets: [{
+            data: [normal, warning, critical],
+            backgroundColor: ['#10b981', '#f59e0b', '#f43f5e'],
+            borderWidth: 0
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { color: '#cbd5e1' } } }
+        }
+      });
+    }
+
+    function setFilter(cat) {
+      currentFilter = cat;
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        if (btn.dataset.filter === cat) {
+          btn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white';
+        } else {
+          btn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 text-slate-300 hover:bg-slate-700';
+        }
+      });
+      renderAssets();
+    }
+
+    function renderAssets() {
+      const grid = document.getElementById('assetGrid');
+      const q = document.getElementById('searchInput').value.toLowerCase();
+      const filtered = assets.filter(a => {
+        const matchCat = currentFilter === 'ALL' || a.category === currentFilter;
+        const matchQ = !q || (a.code || '').toLowerCase().includes(q) || (a.name || '').toLowerCase().includes(q) || (a.location || '').toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="col-span-full text-center py-12 text-slate-500 text-sm bg-slate-900 border border-slate-800 rounded-2xl">Tidak ada aset yang cocok.</div>`;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(a => `
+        <div onclick="openDetailModal('${a.id}')" class="bg-slate-900 hover:bg-slate-800/90 border border-slate-800 hover:border-indigo-500/50 rounded-2xl p-5 cursor-pointer transition group flex flex-col justify-between gap-4">
+          <div>
+            <div class="flex items-start justify-between gap-2">
+              <span class="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-indigo-300 font-mono text-xs font-bold">${a.code}</span>
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold ${getStatusStyle(a.status)}">${a.status}</span>
+            </div>
+            <h3 class="text-base font-bold text-white mt-3 group-hover:text-indigo-300 transition">${a.name}</h3>
+            <p class="text-xs text-slate-400 mt-1 flex items-center gap-1.5">
+              <i data-lucide="map-pin" class="w-3.5 h-3.5"></i> ${a.location}
+            </p>
+          </div>
+          <div class="pt-3 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+            <span>${a.category}</span>
+            <span class="flex items-center gap-1 text-slate-300">
+              <i data-lucide="history" class="w-3.5 h-3.5"></i> ${(a.history || []).length} Log
+            </span>
+          </div>
+        </div>
+      `).join('');
+
+      lucide.createIcons();
+    }
+
+    function openAssetModal(editAsset = null) {
+      document.getElementById('assetModalTitle').textContent = editAsset ? 'Edit Aset Utilitas' : 'Tambah Aset Utilitas';
+      document.getElementById('editAssetId').value = editAsset ? editAsset.id : '';
+      document.getElementById('assetCode').value = editAsset ? editAsset.code : '';
+      document.getElementById('assetCategory').value = editAsset ? editAsset.category : 'Panel Listrik';
+      document.getElementById('assetName').value = editAsset ? editAsset.name : '';
+      document.getElementById('assetLocation').value = editAsset ? editAsset.location : '';
+      document.getElementById('assetStatus').value = editAsset ? editAsset.status : 'Normal';
+      document.getElementById('assetBrand').value = editAsset ? editAsset.brand : '';
+      document.getElementById('assetCapacity').value = editAsset ? editAsset.capacity : '';
+      document.getElementById('assetNotes').value = editAsset ? editAsset.notes : '';
+      document.getElementById('assetModal').classList.remove('hidden');
+      document.getElementById('assetModal').classList.add('flex');
+    }
+
+    function closeAssetModal() {
+      document.getElementById('assetModal').classList.add('hidden');
+      document.getElementById('assetModal').classList.remove('flex');
+    }
+
+    async function saveAsset(e) {
+      e.preventDefault();
+      const editId = document.getElementById('editAssetId').value;
+      const code = document.getElementById('assetCode').value.trim().toUpperCase();
+      const data = {
+        id: editId || code,
+        code,
+        category: document.getElementById('assetCategory').value,
+        name: document.getElementById('assetName').value.trim(),
+        location: document.getElementById('assetLocation').value.trim(),
+        status: document.getElementById('assetStatus').value,
+        brand: document.getElementById('assetBrand').value.trim(),
+        capacity: document.getElementById('assetCapacity').value.trim(),
+        notes: document.getElementById('assetNotes').value.trim()
+      };
+
+      let savedObj;
+      if (editId) {
+        const idx = assets.findIndex(a => a.id === editId);
+        if (idx !== -1) {
+          assets[idx] = { ...assets[idx], ...data };
+          savedObj = assets[idx];
+        }
+      } else {
+        if (assets.some(a => a.code === code)) {
+          alert('Kode aset sudah ada! Gunakan kode unik.');
+          return;
+        }
+        savedObj = { ...data, history: [] };
+        assets.unshift(savedObj);
+      }
+      persistLocal();
+      if (savedObj) await saveAssetToRTDB(savedObj);
+      closeAssetModal();
+      updateKPIsAndCharts();
+      renderAssets();
+      if (editId) openDetailModal(data.id);
+    }
+
+    function openDetailModal(id) {
+      const a = assets.find(x => x.id === id || (x.code || '').toLowerCase() === String(id).toLowerCase());
+      if (!a) return;
+      activeAssetId = a.id;
+
+      document.getElementById('detailCode').textContent = a.code;
+      document.getElementById('detailName').textContent = a.name;
+      const badge = document.getElementById('detailStatusBadge');
+      badge.textContent = a.status;
+      badge.className = `px-2 py-0.5 rounded text-xs font-semibold ${getStatusStyle(a.status)}`;
+
+      document.getElementById('specCategory').textContent = a.category;
+      document.getElementById('specLocation').textContent = a.location;
+      document.getElementById('specBrand').textContent = a.brand || '-';
+      document.getElementById('specCapacity').textContent = a.capacity || '-';
+      document.getElementById('specNotes').textContent = a.notes || '-';
+
+      document.getElementById('logDate').value = new Date().toISOString().split('T')[0];
+      const params = CATEGORY_PARAMS[a.category] || [];
+      document.getElementById('dynamicParamsContainer').innerHTML = params.map(p => `
+        <div>
+          <label class="block text-[11px] text-slate-400 mb-1">${p}</label>
+          <input data-param="${p}" type="text" placeholder="Nilai..." class="w-full px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white" />
+        </div>
+      `).join('');
+
+      renderHistoryTimeline(a);
+      renderDetailQR(a);
+      switchDetailTab('spec');
+
+      document.getElementById('detailModal').classList.remove('hidden');
+      document.getElementById('detailModal').classList.add('flex');
+      lucide.createIcons();
+    }
+
+    function closeDetailModal() {
+      document.getElementById('detailModal').classList.add('hidden');
+      document.getElementById('detailModal').classList.remove('flex');
+      activeAssetId = null;
+    }
+
+    function switchDetailTab(tab) {
+      ['spec', 'history', 'qr'].forEach(t => {
+        document.getElementById(`panel-${t}`).classList.toggle('hidden', t !== tab);
+        const btn = document.getElementById(`tab-${t}`);
+        if (t === tab) {
+          btn.className = 'py-3 border-b-2 border-indigo-500 text-indigo-400 font-semibold';
+        } else {
+          btn.className = 'py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 font-medium';
+        }
+      });
+    }
+
+    function renderHistoryTimeline(a) {
+      const container = document.getElementById('historyTimeline');
+      const hist = a.history || [];
+      if (!hist.length) {
+        container.innerHTML = `<p class="text-xs text-slate-500 text-center py-6">Belum ada riwayat pemeliharaan.</p>`;
+        return;
+      }
+      container.innerHTML = hist.map(h => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-mono text-indigo-300 font-semibold">${h.date}</span>
+              <span class="text-xs text-slate-300 font-medium">• ${h.type}</span>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${getStatusStyle(h.statusAfter)}">${h.statusAfter}</span>
+          </div>
+          <p class="text-xs text-slate-200">${h.action}</p>
+          ${h.params ? `<div class="flex flex-wrap gap-2 pt-1">${Object.entries(h.params).filter(([,v]) => v).map(([k,v]) => `<span class="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-[11px] text-slate-300">${k}: <strong class="text-white">${v}</strong></span>`).join('')}</div>` : ''}
+          <p class="text-[11px] text-slate-500">Teknisi: ${h.tech}</p>
+        </div>
+      `).join('');
+    }
+
+    async function addHistoryLog(e) {
+      e.preventDefault();
+      const a = assets.find(x => x.id === activeAssetId);
+      if (!a) return;
+      if (!a.history) a.history = [];
+      const params = {};
+      document.querySelectorAll('#dynamicParamsContainer input[data-param]').forEach(inp => {
+        if (inp.value.trim()) params[inp.dataset.param] = inp.value.trim();
+      });
+      const statusAfter = document.getElementById('logStatusAfter').value;
+      a.history.unshift({
+        date: document.getElementById('logDate').value,
+        type: document.getElementById('logType').value,
+        tech: document.getElementById('logTech').value.trim(),
+        params,
+        action: document.getElementById('logAction').value.trim(),
+        statusAfter
+      });
+      a.status = statusAfter;
+      persistLocal();
+      await saveAssetToRTDB(a);
+      e.target.reset();
+      document.getElementById('logDate').value = new Date().toISOString().split('T')[0];
+      updateKPIsAndCharts();
+      renderAssets();
+      openDetailModal(a.id);
+      switchDetailTab('history');
+    }
+
+    function renderDetailQR(a) {
+      const box = document.getElementById('detailQrBox');
+      box.innerHTML = '';
+      const url = getAssetQrUrl(a.code);
+      new QRCode(box, {
+        text: url,
+        width: 190,
+        height: 190,
+        colorDark: '#0f172a',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.H
+      });
+      document.getElementById('detailQrCodeLabel').textContent = a.code;
+      document.getElementById('detailQrNameLabel').textContent = a.name;
+      document.getElementById('detailQrUrl').textContent = url;
+    }
+
+    function editCurrentAsset() {
+      const a = assets.find(x => x.id === activeAssetId);
+      if (!a) return;
+      closeDetailModal();
+      openAssetModal(a);
+    }
+
+    async function deleteCurrentAsset() {
+      if (!confirm('Hapus aset ini beserta seluruh riwayatnya?')) return;
+      const targetId = activeAssetId;
+      assets = assets.filter(x => x.id !== targetId);
+      persistLocal();
+      await deleteAssetFromRTDB(targetId);
+      closeDetailModal();
+      updateKPIsAndCharts();
+      renderAssets();
+    }
+
+    function openSettingsModal() {
+      document.getElementById('baseUrlInput').value = settings.baseUrl || '';
+      document.getElementById('pathNameInput').value = settings.pathName || 'history_card_mep';
+      document.getElementById('firebaseConfigInput').value = settings.firebaseConfig || '';
+      document.getElementById('settingsModal').classList.remove('hidden');
+      document.getElementById('settingsModal').classList.add('flex');
+    }
+
+    function closeSettingsModal() {
+      document.getElementById('settingsModal').classList.add('hidden');
+      document.getElementById('settingsModal').classList.remove('flex');
+    }
+
+    function saveSettings() {
+      settings.baseUrl = document.getElementById('baseUrlInput').value.trim();
+      settings.pathName = document.getElementById('pathNameInput').value.trim().replace(/^\/+|\/+$/g, '') || 'history_card_mep';
+      settings.firebaseConfig = document.getElementById('firebaseConfigInput').value.trim();
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      closeSettingsModal();
+      initRTDB();
+    }
+
+    function printHistoryCard() {
+      const a = assets.find(x => x.id === activeAssetId);
+      if (!a) return;
+      const area = document.getElementById('print-area');
+      area.innerHTML = `
+        <div style="font-family: sans-serif; color:#000;">
+          <h2 style="margin:0; font-size:20px;">DIGITAL HISTORY CARD UTILITAS GEDUNG</h2>
+          <p style="margin:4px 0 16px; color:#555;">Kode: <strong>${a.code}</strong> | ${a.category} | Lokasi: ${a.location}</p>
+          <table style="width:100%; border-collapse:collapse; margin-bottom:16px; font-size:12px;">
+            <tr><td style="border:1px solid #ccc; padding:6px;"><strong>Nama Unit</strong></td><td style="border:1px solid #ccc; padding:6px;">${a.name}</td><td style="border:1px solid #ccc; padding:6px;"><strong>Status</strong></td><td style="border:1px solid #ccc; padding:6px;">${a.status}</td></tr>
+            <tr><td style="border:1px solid #ccc; padding:6px;"><strong>Merk/Model</strong></td><td style="border:1px solid #ccc; padding:6px;">${a.brand || '-'}</td><td style="border:1px solid #ccc; padding:6px;"><strong>Kapasitas</strong></td><td style="border:1px solid #ccc; padding:6px;">${a.capacity || '-'}</td></tr>
+          </table>
+          <h3 style="font-size:14px; margin-bottom:8px;">Riwayat Pemeliharaan</h3>
+          <table style="width:100%; border-collapse:collapse; font-size:11px;">
+            <thead><tr style="background:#eee;">
+              <th style="border:1px solid #ccc; padding:6px;">Tanggal</th>
+              <th style="border:1px solid #ccc; padding:6px;">Jenis</th>
+              <th style="border:1px solid #ccc; padding:6px;">Temuan & Tindakan</th>
+              <th style="border:1px solid #ccc; padding:6px;">Teknisi</th>
+              <th style="border:1px solid #ccc; padding:6px;">Status</th>
+            </tr></thead>
+            <tbody>
+              ${(a.history || []).map(h => `<tr>
+                <td style="border:1px solid #ccc; padding:6px;">${h.date}</td>
+                <td style="border:1px solid #ccc; padding:6px;">${h.type}</td>
+                <td style="border:1px solid #ccc; padding:6px;">${h.action}</td>
+                <td style="border:1px solid #ccc; padding:6px;">${h.tech}</td>
+                <td style="border:1px solid #ccc; padding:6px;">${h.statusAfter}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+      window.print();
+    }
+
+    function printThermalSticker() {
+      const a = assets.find(x => x.id === activeAssetId);
+      if (!a) return;
+      const area = document.getElementById('print-area');
+      area.innerHTML = `
+        <div style="width:220px; border:2px solid #000; padding:12px; text-align:center; font-family:sans-serif; margin:0 auto;">
+          <div style="font-size:10px; font-weight:bold; letter-spacing:1px;">HISTORY CARD MEP</div>
+          <div id="print-qr-single" style="margin:8px auto; display:inline-block;"></div>
+          <div style="font-size:14px; font-weight:bold; font-family:monospace;">${a.code}</div>
+          <div style="font-size:10px; margin-top:2px;">${a.name}</div>
+          <div style="font-size:9px; color:#555;">${a.location}</div>
+        </div>
+      `;
+      new QRCode(document.getElementById('print-qr-single'), {
+        text: getAssetQrUrl(a.code),
+        width: 140,
+        height: 140,
+        correctLevel: QRCode.CorrectLevel.H
+      });
+      setTimeout(() => window.print(), 200);
+    }
+
+    function printAllStickersA4() {
+      const area = document.getElementById('print-area');
+      area.innerHTML = `
+        <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; font-family:sans-serif;">
+          ${assets.map((a, i) => `
+            <div style="border:1px solid #000; padding:10px; text-align:center; break-inside:avoid;">
+              <div style="font-size:9px; font-weight:bold;">HISTORY CARD MEP</div>
+              <div id="print-qr-${i}" style="margin:6px auto; display:inline-block;"></div>
+              <div style="font-size:12px; font-weight:bold; font-family:monospace;">${a.code}</div>
+              <div style="font-size:9px;">${a.name}</div>
+              <div style="font-size:8px; color:#555;">${a.location}</div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+      assets.forEach((a, i) => {
+        new QRCode(document.getElementById(`print-qr-${i}`), {
+          text: getAssetQrUrl(a.code),
+          width: 110,
+          height: 110,
+          correctLevel: QRCode.CorrectLevel.H
+        });
+      });
+      setTimeout(() => window.print(), 300);
+    }
+
+    function exportCSV() {
+      const headers = ['Kode', 'Nama', 'Kategori', 'Lokasi', 'Merk', 'Kapasitas', 'Status', 'Jumlah Log'];
+      const rows = assets.map(a => [a.code, a.name, a.category, a.location, a.brand, a.capacity, a.status, (a.history || []).length]
+        .map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(','));
+      const blob = new Blob([[headers.join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'digital_history_card_mep.csv';
+      link.click();
+    }
+
+    function exportJSON() {
+      const blob = new Blob([JSON.stringify(assets, null, 2)], { type: 'application/json' });
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = 'backup_history_card_mep.json';
+      link.click();
+    }
+
+    function importJSON(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          const parsed = JSON.parse(ev.target.result);
+          if (Array.isArray(parsed)) {
+            assets = parsed;
+            persistLocal();
+            updateKPIsAndCharts();
+            renderAssets();
+            alert('Backup berhasil dipulihkan!');
+          }
+        } catch {
+          alert('File JSON tidak valid.');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    function checkUrlParams() {
+      const params = new URLSearchParams(window.location.search);
+      const target = params.get('asset') || params.get('id');
+      if (target) {
+        setTimeout(() => openDetailModal(target), 300);
+      }
+    }
+
+    updateKPIsAndCharts();
+    renderAssets();
+    lucide.createIcons();
+    checkUrlParams();
+    initRTDB();
+  </script>
+</body>
+</html>
